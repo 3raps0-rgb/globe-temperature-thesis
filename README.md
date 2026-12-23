@@ -10,13 +10,13 @@ December 2026
 
 ## Abstract
 
-This thesis describes and evaluates a compact model that returns the climatological daily-mean near-surface air temperature for any position on Earth and any day of the year. The model is built for a procedural game world that must run on an 8 GB laptop, so storage and query cost matter as much as accuracy. It starts from a nine-constant closed-form solar formula derived from insolation, land–sea heat capacity and lapse rate. Sixty-four physically motivated rules are added on top, together with a heat-diffusion coastline term, a second "mixing and drainage" pass and a coarse 7.5° correction grid. The whole model is stored in **4,921 bytes**. It loads in about 150 ms and answers a query in tens of nanoseconds per cell-day.
+This thesis describes and evaluates a compact model that returns the climatological daily-mean near-surface air temperature for any position on Earth and any day of the year. The model is built for a procedural game world that must run on an 8 GB laptop, so storage and query cost matter as much as accuracy. It starts from a nine-constant closed-form solar formula derived from insolation, land–sea heat capacity and lapse rate. Sixty-four physically motivated rules are added on top, together with a heat-diffusion coastline term, a second "mixing and drainage" pass and a coarse 7.5° correction grid. The yearly phase follows the true solar calendar (solar longitude and Earth–Sun distance averaged over 1991–2020). The whole model is stored in **4,922 bytes**. It loads in 0.2–0.5 s and answers a query in 40–80 ns per cell, or about 100–200 ns for an interpolated, height-corrected point.
 
-Against the NCEP/NCAR Reanalysis 1 daily climatology for 1991–2020, the model explains **99.498%** of daily variance (area-weighted R², rms 1.06 °C), or **99.578%** once NCEP's own T62 spectral smoothing is applied. Refitted to the ERA5 1990–2019 climatology, it reaches **99.715%** at 2.5° and **99.578%** at 0.25° when the terrain height at each point is used. At 0.25° that beats a perfect 2.5° lookup table that is three thousand times larger. Without the correction grid, the rules alone reach 97.6% (NCEP) and 97.9% (ERA5) on longitudes withheld from fitting.
+Against the NCEP/NCAR Reanalysis 1 daily climatology for 1991–2020, the model explains **99.501%** of daily variance (area-weighted R², rms 1.06 °C), or **99.580%** once NCEP's own T62 spectral smoothing is applied. Refitted to the ERA5 1990–2019 climatology, it reaches **99.715%** at 2.5° and **99.578%** at 0.25° when the terrain height at each point is used. At 0.25° that beats a perfect 2.5° lookup table that is three thousand times larger. Without the correction grid, the rules alone reach 97.5% (NCEP) and 97.9% (ERA5) on longitudes withheld from fitting.
 
-A central methodological device is the **correction map**, used as a diagnostic rather than as stored data. After each model revision, the map of what the model still gets wrong is averaged over cells of the same physical kind, which cancels cell noise and isolates the patterns. Ten successive maps produced, and then exhausted, the rule set.
+A central methodological device is the **correction map**, used as a diagnostic rather than as stored data. After each model revision, the map of what the model still gets wrong is averaged over cells of the same physical kind, which cancels cell noise and isolates the patterns. Twelve successive maps produced, and then exhausted, the rule set.
 
-The thesis reviews the climatological literature behind each rule. It reports a long list of negative results, including moisture advection, lunar tides, cloud cover, distance-to-shore kernels and high-resolution land masks. It compares the model with reanalyses, station-based climatologies, energy-balance models and machine-learned forecast models. The main conclusion is that a few kilobytes of physics reach the level at which two independent reanalyses disagree with each other (99.10%). The remaining error sits on coastlines and is specific to each coast, not to any general rule.
+The thesis reviews the climatological literature behind each rule. It reports a long list of negative results, including moisture advection, lunar tides, cloud cover, distance-to-shore kernels, high-resolution land masks, a variable-conductance heat circuit, coastal Ekman upwelling and a more precise solar calendar. It compares the model with reanalyses, station-based climatologies, energy-balance models and machine-learned forecast models. The main conclusion is that a few kilobytes of physics reach the level at which two independent reanalyses disagree with each other (99.10%). The remaining error sits on coastlines and is specific to each coast, not to any general rule.
 
 ---
 
@@ -137,6 +137,8 @@ t = 2π(day − 172)/365,   k = land share within ~800 km
 
 Read physically, land swings 22.8 °C × sin φ and peaks about 22 days after the June solstice. Sea swings 4.7 °C × sin φ and peaks about 65 days after. Height cools 6.8 °C/km. These values agree in order of magnitude with the land and ocean end-member lags in McKinnon et al. [Ref 7] (22 and 96 days) and Stine et al. [Ref 8] (29 and 56 days).
 
+Two refinements were tested later (§7.7). Replacing t with the true solar longitude λ (t = λ − π/2, from the NOAA/Meeus low-precision solar position, averaged over 1991–2020 [Ref 27]) and 1/R² with the true Earth–Sun distance changes the phase by up to 2.35 days against the uniform 365-day form [Ref 26]. With its own refitted constants the formula reads 26.66 + 1.96·land − 18.11·sin²φ − 26.97·sin⁴φ, land wave 21.31 cos + 8.53 sin (peak 22.1 days after the solstice), sea wave 2.11 cos + 4.27 sin (peak 64.6 days). This exact calendar is the locked default.
+
 ### 4.2 Accuracy of the formula family
 
 | Model | Constants | R² vs climatology (rms) | R² vs 2023 weather |
@@ -152,6 +154,8 @@ Read physically, land swings 22.8 °C × sin φ and peaks about 22 days after th
 ![Yearly-mean error of the nine-constant formula](figures/weather_best_error.png)
 
 *Figure 1. Yearly-mean error of the S4 formula against NCEP R1. The Norwegian Sea is up to about 10 °C too cold (Gulf Stream heat), Antarctica too warm, Siberian winters too warm, the Sahara and Arabia too cold, and the Peru coast too warm.*
+
+**Is the formula precise enough?** An upper bound was measured directly: the leftover of the full model averaged by latitude × day × land/sea (anything any better solar formula could change) removes only 8.4% of the remaining error against NCEP (rms 1.057 → 1.012 °C), 5.6% against ERA5 and 2.3% for rules only, on held-out longitudes. The fitted rules already absorb what a more exact solar term would add.
 
 ### 4.3 The ceiling set by weather
 
@@ -189,6 +193,16 @@ To check whether correction patterns move, we drew each cell's peak month as a c
 
 *Figure 5. Major warm and cold surface currents drawn over correction map 2.*
 
+On the last map (map 12, §5.4) the same arrows no longer show transport. The median apparent speed is 3 km/day, against hundreds of km/day on map 1. Neighbouring travel arrows agree only weakly (alignment +0.28, where 1 means all pointing the same way; a shuffled map gives +0.01). They point north 37%, south 37%, east 14% and west 13% of the time. The north–south excess comes from latitude stripes in the polar seas: 12–18% of the map there is constant along each row (3–5% elsewhere), and its sign and peak month flip from one 2.5° row to the next. That is ringing in the fitted latitude terms, not a moving signal. Clock arrows lean toward winter (37% of cells peak in December–February against 25% by chance; 45% north of 60°N).
+
+![Travel arrows on map 12](figures/weather_corr12_travel.png)
+
+*Figure 12. Travel arrows on correction map 12 (grey: seasonal swing under 0.4 °C).*
+
+![Clock arrows on map 12](figures/weather_corr12_clock.png)
+
+*Figure 13. Clock arrows on correction map 12 (January up, clockwise; shading = size of the seasonal swing).*
+
 ### 5.4 The sequence of maps
 
 | Map | Model it measures | What denoising revealed | Rule added |
@@ -202,6 +216,8 @@ To check whether correction patterns move, we drew each cell's peak month as a c
 | 8 | + diffusion | katabatic and drainage patterns at the poles | katabatic + second pass |
 | 9 | + second pass | second pass over-mixes at steep height changes | height-corrected mixing |
 | 10 | locked model | remaining error is a coastal band | led to the coastal studies in §7–§8 |
+| 11 | ERA5-fitted model vs ERA5 | same places, less noise (rms 0.69 °C; all classes 2.8% held-out) | none |
+| 12 | exact-sun locked model vs NCEP | identical to map 10 (rms 0.79 °C, 61% single-cell spikes, 3.6% held-out); no travelling signal | none |
 
 ![Correction map 3](figures/weather_corr3_mean_jan_jul.png)
 
@@ -222,6 +238,14 @@ To check whether correction patterns move, we drew each cell's peak month as a c
 ![Correction map 10 polar views](figures/weather_corr10_poles.png)
 
 *Figure 10. Correction map 10, polar views.*
+
+![Correction map 12](figures/weather_corr12_mean_jan_jul.png)
+
+*Figure 14. Correction map 12 (exact-sun locked model): yearly mean, January and July. Biggest places: Dronning Maud Land coast (+2.3 °C, July +3.3), Irminger Sea (+3.0, January +4.5), Ross and Ronne ice shelves (−3.0, July −4.5), central Chile (−2.3), Pampas (+2.4).*
+
+![Map 12 denoised](figures/weather_map12_denoised.png)
+
+*Figure 15. Map 12 averaged by cell class. Only Antarctic classes remain strong.*
 
 ---
 
@@ -277,10 +301,10 @@ After the first pass, a second pass mixes coastal cells with their 300 km surrou
 
 | Model | File | Load | Query per cell-day | R² NCEP, no grid (held-out) | R² NCEP, grid |
 |---|---|---|---|---|---|
-| Literature 64 (default) | 4,921 B | ~150 ms | 35–75 ns | 97.585% (97.563%) | **99.498%** (rms 1.05 °C) |
-| Physics 44 (option) | 4,521 B | ~150–180 ms | same | 96.973% (96.922%) | 99.469% |
+| Literature 64 (default, exact sun, file v5) | 4,922 B | 0.19–0.48 s | 38–80 ns | 97.526% (97.485%) | **99.501%** (rms 1.06 °C) |
+| Physics 44 (option) | 4,522 B | similar | same | 96.946% (96.886%) | 99.469% |
 
-A point query interpolated between cells and corrected to the local terrain height cost about 350–540 ns on a busy CPU.
+A point query interpolated between cells cost 94–185 ns, and 115–195 ns when corrected to the local terrain height (3 runs on a busy CPU). The yearly phase is read from a 366-entry cos/sin table (17.7 ns, against 40.6 ns for computing cos and sin), and the half-year wave uses the double-angle identities, which made queries about twice as fast with bit-identical results. Version 3–4 files still load and reproduce their old output exactly.
 
 ---
 
@@ -294,7 +318,8 @@ A point query interpolated between cells and corrected to the local terrain heig
 | + rules, yearly wave | +255 constants | 97.18% | 2.51 °C |
 | + half-year wave | +170 constants | 97.48% | 2.37 °C |
 | + 7.5° grid | +3,600 B | 99.44% | 1.12 °C |
-| Literature 64 + diffusion + second pass + grid (locked) | 4,921 B | **99.498%** | 1.05 °C |
+| Literature 64 + diffusion + second pass + grid | 4,921 B | 99.498% | 1.05 °C |
+| + exact solar calendar (locked) | 4,922 B | **99.501%** | 1.06 °C |
 | Ceiling: exact 2.5° yearly + half-year wave per cell | 52,560 numbers | 99.46% (2-wave form) | — |
 
 ![Real and generated temperature fields](figures/weather_real_vs_generated.png)
@@ -351,6 +376,17 @@ Against actual 2023 days, the climatological model scores 96.0% (rms 3.03 °C), 
 
 Fitted on 1979–2012 and tested on unseen 2013–2025, one global slope (+0.164 °C per decade, 4 bytes) reduces the per-cell annual-mean error from 0.749 to 0.671 °C. Six slopes by latitude band and land/sea (+0.08 per decade for tropical sea to +0.50 for polar land, 24 bytes) give 0.662. On 2023 daily weather the score moves only from 96.00% to 96.10%. 2023 (+0.55 °C) and 2024 (+0.63 °C) ran warmer than the linear trend predicts (+0.29 °C).
 
+### 7.7 Exact solar calendar
+
+The formula's yearly phase was first t = 2π(day − 172)/365, one value per calendar day of the data (29 February is dropped). Against the true solar longitude, that uniform phase is off by up to 2.35 days, mostly because the Earth moves faster near perihelion; a single year sits within 0.3–0.5 days of the 30-year mean. The heat-response physics already used a 365.2422-day year.
+
+| Version | Formula alone | Rules only (held-out) | With grid | After T62 | vs 2023 |
+|---|---|---|---|---|---|
+| 365-day phase | 93.89% | 97.549% (97.512%) | 99.498% | 99.578% | 96.00% |
+| exact calendar, refitted formula and rules | 94.00% | 97.526% (97.485%) | **99.501%** | **99.580%** | 96.00% |
+
+The fitted yearly and half-year waves absorb the timing difference, so the exact calendar gains almost nothing in accuracy. It is kept because it is the correct physics and costs one byte, and the cos/sin table makes it as fast as the old form. Sections 7.2–7.6 were measured with the 365-day version; the differences there are within 0.003 points.
+
 ---
 
 ## 8. Approaches that did not work
@@ -367,9 +403,13 @@ Negative results are reported with the same care as positive ones. Each was test
 | Free-form coastal regression (gradient-boosted trees, 18 features) | machine learning | held-out coast rms 0.81–0.85 °C at 40 KB–2.6 MB; training error falls to 0.02 °C, pure memorisation |
 | Cloud cover (ERA5): sunlight blocked + heat trapped | radiative forcing | coast rms 2.743 → 2.730 (rules only), 1.108 → 1.108 (with grid); correlation with residual −0.04 to −0.15 |
 | Point land/sea term from the 15″ mask at 0.25° | resolution | coast rms 1.46 → 1.43 °C |
+| Exact solar calendar (§7.7) | Meeus [Ref 27]; Spencer [Ref 26] | +0.003 with grid, −0.03 rules only; kept for correctness |
+| Better solar formula, upper bound | any function of latitude, day, land/sea | ≤ 8.4% of the remaining error (NCEP), 2.3% rules only |
+| Heat circuit: conductance per link (sea–sea, land–land, coast crossing, ÷ (1 + height step / H)) | Kirchhoff network analogy of EBM diffusion [Ref 3] | 47 settings; none beats equal conductance by more than 0.003 points; mountain resistance always worse (97.513–97.523% vs 97.526%) |
+| Coastal Ekman upwelling and onshore-wind friction, real NCEP wind stress | Ekman [Ref 28]; Bakun [Ref 29] | right sign (cooling) but 0.9% of the coastal leftover held-out (0.7% of the map); 1.6% even before the coast rules; idealised wind belts −0.2% |
 | Distance-to-shore coast rule (e-folding 10 km sea, 25 km land) | Garratt [Ref 10]; Stine et al. [Ref 8] | coast 1.46 → 1.43 °C. Upper bound for any distance-band correction: 1.06 → 1.03 (annual), 1.62 → 1.49 (July) |
 
-**What the negative results show together.** The remaining coastal error is real but specific to each coast. A west coast over a cold current and an east coast under a monsoon have opposite errors at the same distance from shore, so their average by distance is small. Every general rule we tried (by distance, cloud, moisture or resolution) averages over coasts and therefore cancels. This matches the stationary-wave limit in the EBM literature [Ref 4, Ref 5].
+**What the negative results show together.** The remaining coastal error is real but specific to each coast. A west coast over a cold current and an east coast under a monsoon have opposite errors at the same distance from shore, so their average by distance is small. Every general rule we tried (by distance, cloud, moisture, resolution, link conductance or wind-driven upwelling) averages over coasts and therefore cancels. This matches the stationary-wave limit in the EBM literature [Ref 4, Ref 5].
 
 The irreducible floor against NCEP was also measured directly. NCEP's own climatology, compared with its smooth three-wave seasonal fit, leaves 0.57 °C rms on coasts (0.50 °C with six waves). That is noise in a 30-year mean.
 
@@ -381,8 +421,8 @@ The metrics are not identical across families. Climatologies are scored against 
 
 | Model | Type | Storage | Coverage | Reported accuracy | Source |
 |---|---|---|---|---|---|
-| **This work, literature 64 + grid** | physical rules + coarse grid | **4.9 KB** | global, daily | R² 99.498% vs NCEP (99.578% after T62); 99.715% vs ERA5 at 2.5°; 99.578% vs ERA5 at 0.25° with height | this thesis |
-| This work, rules only | physical rules | ~1.3 KB | global, daily | R² 97.56% (NCEP), 97.86% (ERA5), held-out | this thesis |
+| **This work, literature 64 + grid** | physical rules + coarse grid | **4.9 KB** | global, daily | R² 99.501% vs NCEP (99.580% after T62); 99.715% vs ERA5 at 2.5°; 99.578% vs ERA5 at 0.25° with height | this thesis |
+| This work, rules only | physical rules | ~1.3 KB | global, daily | R² 97.49% (NCEP), 97.86% (ERA5), held-out | this thesis |
 | This work, solar formula | closed form | 9 constants | global, daily | R² 93.9% vs NCEP | this thesis |
 | Linacre & Geerts formula | empirical (latitude, elevation, distance inland) | a few constants | global, annual mean | ≈ 0.7 K on annual means | [Ref 9] |
 | NCEP/NCAR R1 climatology | reanalysis | 15.3 MB at 2.5° daily | global | R² 99.10% vs ERA5 (our measurement) | [Ref 16] |
@@ -417,7 +457,7 @@ The metrics are not identical across families. Climatologies are scored against 
 
 ## 11. Conclusion
 
-A global daily temperature climatology can be computed, not stored, to the level at which two independent reanalyses disagree, using 4,921 bytes. A nine-constant solar formula supplies 93.9%. Sixty-four physical rules, including an energy-balance diffusion coastline with a single constant, bring the rules-only score to about 97.6–97.9% on unseen longitudes. A 3.6 KB grid closes the rest to 99.5–99.7%. Used as diagnostics rather than storage and denoised by cell class, correction maps proved an efficient way to discover rules, and to recognise when the discovery was exhausted. The remaining error is a coast-specific band that general rules cannot reach.
+A global daily temperature climatology can be computed, not stored, to the level at which two independent reanalyses disagree, using 4,922 bytes. A nine-constant solar formula supplies 93.9%. Sixty-four physical rules, including an energy-balance diffusion coastline with a single constant, bring the rules-only score to about 97.5–97.9% on unseen longitudes. A 3.6 KB grid closes the rest to 99.5–99.7%. Used as diagnostics rather than storage and denoised by cell class, correction maps proved an efficient way to discover rules, and to recognise when the discovery was exhausted. The remaining error is a coast-specific band that general rules cannot reach: a more exact solar calendar, a variable-conductance heat network and wind-driven coastal upwelling each moved it by under 1%.
 
 ---
 
@@ -483,5 +523,13 @@ A global daily temperature climatology can be computed, not stored, to the level
 [Ref 24] Rasp, S., Hoyer, S., Merose, A., et al. (2024). WeatherBench 2: A benchmark for the next generation of data-driven global weather models. *Journal of Advances in Modeling Earth Systems*, 16, e2023MS004019. https://doi.org/10.1029/2023MS004019 (preprint: https://arxiv.org/abs/2308.15560)
 
 [Ref 25] Frozen Fractal (2023). Around the world, part 7: Temperature and rain. https://frozenfractal.com/blog/2023/12/15/around-the-world-7-temperature-and-rain/
+
+[Ref 26] Spencer, J. W. (1971). Fourier series representation of the position of the sun. *Search*, 2(5), 172.
+
+[Ref 27] Meeus, J. (1998). *Astronomical Algorithms* (2nd ed.). Willmann-Bell, Richmond, VA.
+
+[Ref 28] Ekman, V. W. (1905). On the influence of the earth's rotation on ocean-currents. *Arkiv för Matematik, Astronomi och Fysik*, 2(11), 1–52.
+
+[Ref 29] Bakun, A. (1990). Global climate change and intensification of coastal ocean upwelling. *Science*, 247(4939), 198–201. https://doi.org/10.1126/science.247.4939.198
 
 Internal reports (available on request): *Overlooked climate temperature rules* (2026); *Coastal temperature error correction* (2026).
